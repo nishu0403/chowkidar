@@ -216,7 +216,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const endedAt = new Date().toISOString();
       await writeFile(path.join(runsDir, "shift-summary.md"), shiftSummary(passes, startedAt, endedAt));
       await log("shift", { event: "shift_end", passes: passes.length, summary: "runs/shift-summary.md" });
-    })();
+    })().catch((e) => { console.error(e); process.exit(1); });
   } else {
     console.log("Usage: node src/shift.mjs start|resume <id> | overnight");
   }
