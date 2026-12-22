@@ -1,7 +1,0 @@
-{"ts":"2026-12-21T15:13:59.815Z","run":"smoke-test","event":"pass_start","resumed":[]}
-{"ts":"2026-12-21T15:14:02.954Z","run":"smoke-test","event":"checkpoint","step":"evidence","problems":0}
-{"ts":"2026-12-21T15:14:03.012Z","run":"smoke-test","event":"checkpoint","step":"inspect"}
-{"ts":"2026-12-21T15:14:03.017Z","run":"smoke-test","event":"checkpoint","step":"review"}
-{"ts":"2026-12-21T15:14:03.018Z","run":"smoke-test","event":"pass_done","report":"runs/smoke-test.md"}
-{"ts":"2026-12-21T15:14:06.454Z","run":"smoke-test","event":"pass_start","resumed":["evidence","inspect","review"]}
-{"ts":"2026-12-21T15:14:06.457Z","run":"smoke-test","event":"pass_done","report":"runs/smoke-test.md"}
