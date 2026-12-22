@@ -49,7 +49,7 @@ PAUSE_FOR_DRILL=1 npm run pass -- drill
 npm run pass -- drill
 ```
 
-PowerShell: `$env:PAUSE_FOR_DRILL = "1"; npm run pass -- drill`, Ctrl+C, then run the same pass again.
+PowerShell: `$env:PAUSE_FOR_DRILL = "1"; npm run pass -- drill`, Ctrl+C, then run `Remove-Item Env:PAUSE_FOR_DRILL` before the resume pass: `npm run pass -- drill`.
 
 State is checkpointed after every step, written to a temp file and renamed over the old one, so a crash loses at most the step that was running. Resume skips finished steps. The log shows which steps were already done when it came back. That's the evidence, not just a report that looks finished.
 
@@ -62,4 +62,4 @@ State is checkpointed after every step, written to a temp file and renamed over 
 
 ## How it was built
 
-Being built during WeMakeDevs Night Shift (17-23 Dec 2026). Omega runs the two agents. Tirion sessions on my laptop are the Dec 22 step, and this line gets updated once that has actually happened, not before. AI assistance was used and I'm not hiding that. The checks, the checkpoint design, and the opinions in this README are mine to defend.
+I built this during WeMakeDevs Night Shift (17-23 Dec 2026). Omega runs the two agents. Tirion sessions on my laptop made real commits, including the Dec 22 fix for the SonarQube-flagged unhandled promise in `src/shift.mjs` (commit `e6894f5`; tests 17/17). AI assistance was used, and I'm not hiding that. The checks and the checkpoint design are mine to defend.
