@@ -1,0 +1,26 @@
+{
+  "name": "chowkidar-night-shift",
+  "version": "0.1.0",
+  "description": "Overnight DevOps crew for a solo student's repos",
+  "scripts": {
+    "test": "node --test",
+    "start": "node src/shift.mjs overnight",
+    "pass": "node src/shift.mjs start"
+  },
+  "keywords": [
+    "night-shift",
+    "devops",
+    "ollama",
+    "omega",
+    "monitoring"
+  ],
+  "author": "Nishant Pandey",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@future-agi/omega-core": "^1.0.1"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

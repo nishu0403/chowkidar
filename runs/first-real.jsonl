@@ -1,0 +1,6 @@
+{"ts":"2026-12-22T06:42:45.310Z","run":"first-real","event":"pass_start","resumed":[]}
+{"ts":"2026-12-22T06:42:57.824Z","run":"first-real","event":"checkpoint","step":"evidence","problems":0,"unknowns":0}
+{"ts":"2026-12-22T06:44:20.287Z","run":"first-real","event":"pass_start","resumed":["evidence"]}
+{"ts":"2026-12-22T06:44:33.495Z","run":"first-real","event":"checkpoint","step":"inspect"}
+{"ts":"2026-12-22T06:44:41.240Z","run":"first-real","event":"checkpoint","step":"review"}
+{"ts":"2026-12-22T06:44:41.276Z","run":"first-real","event":"pass_done","report":"runs/first-real.md"}
