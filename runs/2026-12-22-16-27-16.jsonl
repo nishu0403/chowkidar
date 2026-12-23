@@ -1,0 +1,5 @@
+{"ts":"2026-12-22T16:27:16.175Z","run":"2026-12-22-16-27-16","event":"pass_start","resumed":[]}
+{"ts":"2026-12-22T16:27:17.077Z","run":"2026-12-22-16-27-16","event":"checkpoint","step":"evidence","problems":0,"unknowns":0}
+{"ts":"2026-12-22T16:27:31.548Z","run":"2026-12-22-16-27-16","event":"checkpoint","step":"inspect"}
+{"ts":"2026-12-22T16:27:44.172Z","run":"2026-12-22-16-27-16","event":"checkpoint","step":"review"}
+{"ts":"2026-12-22T16:27:44.177Z","run":"2026-12-22-16-27-16","event":"pass_done","report":"runs/2026-12-22-16-27-16.md"}

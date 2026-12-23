@@ -1,0 +1,9 @@
+{"ts":"2026-12-22T07:38:51.543Z","run":"drill","event":"pass_start","resumed":[]}
+{"ts":"2026-12-22T07:39:04.200Z","run":"drill","event":"checkpoint","step":"evidence","problems":0,"unknowns":0}
+{"ts":"2026-12-22T07:39:04.202Z","run":"drill","event":"drill_pause","next":"inspect","hint":"kill me now, then resume with the same id"}
+{"ts":"2026-12-22T07:39:36.838Z","run":"drill","event":"pass_start","resumed":["evidence"]}
+{"ts":"2026-12-22T07:44:04.211Z","run":"drill","event":"pass_start","resumed":["evidence"]}
+{"ts":"2026-12-22T07:45:11.257Z","run":"drill","event":"pass_start","resumed":["evidence"]}
+{"ts":"2026-12-22T07:45:24.628Z","run":"drill","event":"checkpoint","step":"inspect"}
+{"ts":"2026-12-22T07:45:33.179Z","run":"drill","event":"checkpoint","step":"review"}
+{"ts":"2026-12-22T07:45:33.221Z","run":"drill","event":"pass_done","report":"runs/drill.md"}

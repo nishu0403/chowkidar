@@ -1,0 +1,2 @@
+{"ts":"2026-12-22T15:42:16.122Z","run":"shift","event":"shift_start","hours":6,"passEveryMin":15}
+{"ts":"2026-12-22T21:42:16.140Z","run":"shift","event":"shift_end","passes":24,"summary":"runs/shift-summary.md"}
