@@ -7,6 +7,61 @@ import { missingReadmeScripts, checkSiteHealth, checkGithubCi, closingSoon } fro
 import { morningReport, describeEvidence, safeId, nextDelayMs, shiftSummary, runPass, runOvernight } from "../src/shift.mjs";
 import { agentText } from "../src/agents.mjs";
 
+const REPORT_STARTED_AT = "2026-12-22T00:00:00Z";
+const NOW = Date.parse(REPORT_STARTED_AT);
+const SHIFT_STARTED_AT = "2026-12-22T17:00:00Z";
+const SHIFT_ENDED_AT = "2026-12-22T23:00:00Z";
+const REPO = "nishu0403/deadlinedai";
+
+function siteEvidence(overrides = {}) {
+  return { check: "site-health", ok: true, status: 200, ms: 5, url: "https://example.com", ...overrides };
+}
+
+function ciEvidence(overrides = {}) {
+  return { check: "github-ci", ...overrides };
+}
+
+function workflowRun(overrides = {}) {
+  return {
+    status: "completed",
+    conclusion: "success",
+    head_branch: "main",
+    head_sha: "abcdef1234",
+    html_url: "https://example.com/run",
+    ...overrides,
+  };
+}
+
+function ciFetch(run) {
+  return async () => ({
+    ok: true,
+    json: async () => ({ workflow_runs: [run] }),
+  });
+}
+
+function reportState(id, evidence, { inspect = "notes", review = "confirmed" } = {}) {
+  return {
+    id,
+    startedAt: REPORT_STARTED_AT,
+    done: { evidence, inspect, review },
+  };
+}
+
+async function tempRunsDir(t, prefix) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function writeRunFixture(dir, id, startedAt, done, report) {
+  await writeFile(path.join(dir, `${id}.state.json`), JSON.stringify({ id, startedAt, done }));
+  await writeFile(path.join(dir, `${id}.md`), report);
+}
+
+function summaryOf(passes) {
+  return shiftSummary(passes, SHIFT_STARTED_AT, SHIFT_ENDED_AT);
+}
+
 test("readme scripts that do not exist are flagged", () => {
   const missing = missingReadmeScripts("run `npm run demo` then `npm run start`", { scripts: { start: "node ." } });
   assert.deepEqual(missing, ["demo"]);
@@ -31,41 +86,34 @@ test("site health failure is evidence, not a crash", async () => {
 });
 
 test("ci still running is not reported as a failure", async () => {
-  const fake = async () => ({
-    ok: true,
-    json: async () => ({ workflow_runs: [{ status: "in_progress", conclusion: null, head_branch: "main", head_sha: "abcdef1234", html_url: "https://example.com/run" }] }),
-  });
-  const r = await checkGithubCi("nishu0403/deadlinedai", fake);
+  const fake = ciFetch(workflowRun({ status: "in_progress", conclusion: null }));
+  const r = await checkGithubCi(REPO, fake);
   assert.equal(r.ok, true);
   assert.equal(r.running, true);
   assert.match(describeEvidence(r), /still running/);
 });
 
 test("ci failure on main is a problem with a link", async () => {
-  const fake = async () => ({
-    ok: true,
-    json: async () => ({ workflow_runs: [{ status: "completed", conclusion: "failure", head_branch: "main", head_sha: "abcdef1234", html_url: "https://example.com/run" }] }),
-  });
-  const r = await checkGithubCi("nishu0403/deadlinedai", fake);
+  const fake = ciFetch(workflowRun({ conclusion: "failure" }));
+  const r = await checkGithubCi(REPO, fake);
   assert.equal(r.ok, false);
   assert.match(describeEvidence(r), /failure/);
 });
 
 test("closing soon sorts, drops past and invalid deadlines", () => {
-  const now = Date.parse("2026-12-22T00:00:00Z");
   const soon = closingSoon([
     { title: "Later", deadline: "2026-12-27T00:00:00Z" },
     { title: "Past", deadline: "2026-12-20T00:00:00Z" },
     { title: "Broken", deadline: "not a date" },
     { title: "Sooner", deadline: "2026-12-23T12:00:00Z" },
     { title: "Too far", deadline: "2027-01-20T00:00:00Z" },
-  ], now);
+  ], NOW);
   assert.deepEqual(soon.map((o) => o.title), ["Sooner", "Later"]);
   assert.equal(soon[0].daysLeft, 1.5);
 });
 
 test("morning report separates evidence from agent notes", () => {
-  const md = morningReport({ id: "t1", startedAt: "2026-12-22T00:00:00Z", done: { evidence: [{ check: "site-health", ok: true, status: 200, ms: 12, url: "https://example.com" }], inspect: "all good", review: "confirmed" } });
+  const md = morningReport(reportState("t1", [siteEvidence({ ms: 12 })], { inspect: "all good" }));
   assert.match(md, /Morning report, t1/);
   assert.match(md, /Quiet night/);
   assert.match(md, /Site answered 200/);
@@ -75,16 +123,10 @@ test("morning report separates evidence from agent notes", () => {
 });
 
 test("morning report puts problems first and counts them", () => {
-  const md = morningReport({
-    id: "t2", startedAt: "2026-12-22T00:00:00Z",
-    done: {
-      evidence: [
-        { check: "site-health", ok: true, status: 200, ms: 5, url: "https://example.com" },
-        { check: "github-ci", ok: false, repo: "a/b", conclusion: "failure", sha: "abc1234", url: "https://example.com/run" },
-      ],
-      inspect: "ci red", review: "confirmed",
-    },
-  });
+  const md = morningReport(reportState("t2", [
+    siteEvidence(),
+    ciEvidence({ ok: false, repo: "a/b", conclusion: "failure", sha: "abc1234", url: "https://example.com/run" }),
+  ], { inspect: "ci red" }));
   assert.match(md, /1 problem needs your eyes/);
   assert.ok(md.indexOf("PROBLEM") < md.indexOf("OK:"));
 });
@@ -101,10 +143,9 @@ test("overnight delay accounts for pass duration", () => {
 });
 
 test("shift summary tells the story of the night in one page", () => {
-  const md = shiftSummary(
-    [{ id: "p1", problems: 0 }, { id: "p2", problems: 2 }, { id: "p3", error: "boom" }],
-    "2026-12-22T17:00:00Z", "2026-12-22T23:00:00Z",
-  );
+  const md = summaryOf([
+    { id: "p1", problems: 0 }, { id: "p2", problems: 2 }, { id: "p3", error: "boom" },
+  ]);
   assert.match(md, /3 passes, 1 failed, 1 with problems/);
   assert.match(md, /p2: 2 problem/);
   assert.match(md, /Nepal time/);
@@ -119,64 +160,47 @@ test("agent output that is not a string still becomes text", () => {
 });
 
 test("closing soon reads DeadlineDai deadline_at field", () => {
-  const now = Date.parse("2026-12-22T00:00:00Z");
-  const soon = closingSoon([{ title: "Clock B", deadline_at: "2026-12-23T18:14:59Z" }], now);
+  const soon = closingSoon([{ title: "Clock B", deadline_at: "2026-12-23T18:14:59Z" }], NOW);
   assert.equal(soon[0].title, "Clock B");
 });
 
 test("github rate limit is unknown, not a ci failure", async () => {
   const fake = async () => ({ ok: false, status: 403 });
-  const r = await checkGithubCi("nishu0403/deadlinedai", fake);
+  const r = await checkGithubCi(REPO, fake);
   assert.equal(r.ok, true);
   assert.equal(r.unknown, true);
   assert.match(describeEvidence(r), /unknown this pass/);
 });
 
 test("unknown check never reads as a quiet night", () => {
-  const md = morningReport({
-    id: "t3", startedAt: "2026-12-22T00:00:00Z",
-    done: {
-      evidence: [
-        { check: "site-health", ok: true, status: 200, ms: 5, url: "https://example.com" },
-        { check: "github-ci", ok: true, unknown: true, repo: "a/b", note: "GitHub API rate limit, CI state unknown this pass" },
-      ],
-      inspect: "notes", review: "confirmed",
-    },
-  });
+  const md = morningReport(reportState("t3", [
+    siteEvidence(),
+    ciEvidence({ ok: true, unknown: true, repo: "a/b", note: "GitHub API rate limit, CI state unknown this pass" }),
+  ]));
   assert.doesNotMatch(md, /Quiet night/);
   assert.match(md, /could not be verified/);
   assert.ok(md.indexOf("UNKNOWN") < md.indexOf("OK:"));
 });
 
 test("shift summary counts unknowns separately from all ok", () => {
-  const md = shiftSummary(
-    [{ id: "p1", problems: 0, unknowns: 1 }, { id: "p2", problems: 0, unknowns: 0 }],
-    "2026-12-22T17:00:00Z", "2026-12-22T23:00:00Z",
-  );
+  const md = summaryOf([
+    { id: "p1", problems: 0, unknowns: 1 }, { id: "p2", problems: 0, unknowns: 0 },
+  ]);
   assert.match(md, /1 with unknowns/);
   assert.match(md, /p1: 1 unknown, not verified/);
   assert.match(md, /p2: all ok/);
 });
 
 test("morning verdict flags deadlines under 24 hours", () => {
-  const now = Date.parse("2026-12-22T00:00:00Z");
-  const md = morningReport({
-    id: "urgent",
-    startedAt: "2026-12-22T00:00:00Z",
-    done: {
-      evidence: [{
-        check: "deadlines",
-        ok: true,
-        closingWithin7Days: [
-          { title: "Close one", deadline: "2026-12-22T12:00:00Z", daysLeft: 0.5 },
-          { title: "Exactly a day", deadline: "2026-12-23T00:00:00Z", daysLeft: 1 },
-          { title: "Later", deadline: "2026-12-24T00:00:00Z", daysLeft: 2 },
-        ],
-      }],
-      inspect: "notes",
-      review: "confirmed",
-    },
-  }, now);
+  const md = morningReport(reportState("urgent", [{
+    check: "deadlines",
+    ok: true,
+    closingWithin7Days: [
+      { title: "Close one", deadline: "2026-12-22T12:00:00Z", daysLeft: 0.5 },
+      { title: "Exactly a day", deadline: "2026-12-23T00:00:00Z", daysLeft: 1 },
+      { title: "Later", deadline: "2026-12-24T00:00:00Z", daysLeft: 2 },
+    ],
+  }]), NOW);
   const verdictLine = md.split("\n").find((line) => line.startsWith("URGENT:"));
   assert.ok(verdictLine);
   assert.match(verdictLine, /under 24 hours/);
@@ -185,10 +209,9 @@ test("morning verdict flags deadlines under 24 hours", () => {
 });
 
 test("check report is written before agents and kept when inspector fails", async (t) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-report-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await tempRunsDir(t, "chowkidar-report-");
   let reportBeforeAgents = "";
-  const evidence = [{ check: "site-health", ok: true, status: 200, ms: 12, url: "https://example.com" }];
+  const evidence = [siteEvidence({ ms: 12 })];
 
   await assert.rejects(
     runPass("early-failure", {
@@ -214,13 +237,12 @@ test("check report is written before agents and kept when inspector fails", asyn
 });
 
 test("check report keeps inspector notes when reviewer fails", async (t) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-review-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dir = await tempRunsDir(t, "chowkidar-review-");
 
   await assert.rejects(
     runPass("review-failure", {
       runsDir: dir,
-      runChecks: async () => [{ check: "site-health", ok: true, status: 200, ms: 5, url: "https://example.com" }],
+      runChecks: async () => [siteEvidence()],
       inspect: async () => "inspector notes here",
       review: async () => { throw new Error("reviewer unavailable"); },
     }),
@@ -234,27 +256,17 @@ test("check report keeps inspector notes when reviewer fails", async (t) => {
 });
 
 test("overnight completes an interrupted pass before starting a new one", async (t) => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-resume-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  await writeFile(path.join(dir, "finished.state.json"), JSON.stringify({
-    id: "finished",
-    startedAt: "2026-12-21T00:00:00.000Z",
-    done: {
-      evidence: [{ check: "site-health", ok: true }],
-      inspect: "notes",
-      review: "confirmed",
-    },
-  }));
-  await writeFile(path.join(dir, "finished.md"), "already done\n");
-  await writeFile(path.join(dir, "half-done.state.json"), JSON.stringify({
-    id: "half-done",
-    startedAt: "2026-12-21T12:00:00.000Z",
-    done: {
-      evidence: [{ check: "site-health", ok: true }],
-      inspect: undefined,
-    },
-  }));
-  await writeFile(path.join(dir, "half-done.md"), "early check report\n");
+  const dir = await tempRunsDir(t, "chowkidar-resume-");
+  const evidence = [{ check: "site-health", ok: true }];
+  await writeRunFixture(dir, "finished", "2026-12-21T00:00:00.000Z", {
+    evidence,
+    inspect: "notes",
+    review: "confirmed",
+  }, "already done\n");
+  await writeRunFixture(dir, "half-done", "2026-12-21T12:00:00.000Z", {
+    evidence,
+    inspect: undefined,
+  }, "early check report\n");
 
   let clock = Date.parse("2026-12-22T00:00:00.000Z");
   const calls = [];

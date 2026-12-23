@@ -33,16 +33,37 @@ async function log(id, event, dir = runsDir) {
   console.log(line.trim());
 }
 
-async function saveState(id, state, dir = runsDir) {
+async function writeAtomic(dir, name, content) {
   await mkdir(dir, { recursive: true });
-  const tmp = path.join(dir, `${id}.state.json.tmp`);
-  await writeFile(tmp, JSON.stringify(state, null, 2));
-  await rename(tmp, path.join(dir, `${id}.state.json`));
+  const target = path.join(dir, name);
+  const tmp = `${target}.tmp`;
+  await writeFile(tmp, content);
+  await rename(tmp, target);
+}
+
+async function readStateFile(file) {
+  return JSON.parse(await readFile(file, "utf8"));
+}
+
+function evidenceCounts(evidence) {
+  const problems = evidence.filter((r) => !r.ok).length;
+  const unknowns = evidence.filter((r) => r.unknown).length;
+  return { problems, unknowns };
+}
+
+function agentNote(done, agentError, step, label) {
+  return done[step] ?? (agentError?.step === step
+    ? `(${label} failed: ${agentError.message})`
+    : "(not run)");
+}
+
+async function saveState(id, state, dir = runsDir) {
+  await writeAtomic(dir, `${id}.state.json`, JSON.stringify(state, null, 2));
 }
 
 async function loadState(id, dir = runsDir) {
   try {
-    const state = JSON.parse(await readFile(path.join(dir, `${id}.state.json`), "utf8"));
+    const state = await readStateFile(path.join(dir, `${id}.state.json`));
     if (!state.done || typeof state.done !== "object") state.done = {};
     return state;
   } catch {
@@ -52,12 +73,24 @@ async function loadState(id, dir = runsDir) {
 
 async function writeReport(id, state, dir = runsDir, now = Date.now()) {
   const report = morningReport(state, now);
-  await mkdir(dir, { recursive: true });
-  const target = path.join(dir, `${id}.md`);
-  const tmp = path.join(dir, `${id}.md.tmp`);
-  await writeFile(tmp, report);
-  await rename(tmp, target);
+  await writeAtomic(dir, `${id}.md`, report);
   return report;
+}
+
+async function runAgentStep(id, state, dir, step, run, now) {
+  if (state.done[step] !== undefined) return;
+  try {
+    state.done[step] = await run();
+    delete state.agentError;
+    await saveState(id, state, dir);
+    await log(id, { event: "checkpoint", step }, dir);
+  } catch (err) {
+    state.agentError = { step, message: String(err?.message || err) };
+    await saveState(id, state, dir);
+    await writeReport(id, state, dir, now());
+    await log(id, { event: "agent_failed", step, error: state.agentError.message }, dir);
+    throw err;
+  }
 }
 
 export function nepalTime(iso) {
@@ -153,12 +186,8 @@ export function morningReport(state, now = Date.now()) {
   for (const r of [...problems, ...unknowns, ...evidence.filter((r) => r.ok && !r.unknown)]) {
     lines.push(`- ${r.unknown ? "UNKNOWN" : r.ok ? "OK" : "PROBLEM"}: ${describeEvidence(r)}`);
   }
-  const inspectorNotes = done.inspect ?? (state.agentError?.step === "inspect"
-    ? `(inspector failed: ${state.agentError.message})`
-    : "(not run)");
-  const reviewNotes = done.review ?? (state.agentError?.step === "review"
-    ? `(reviewer failed: ${state.agentError.message})`
-    : "(not run)");
+  const inspectorNotes = agentNote(done, state.agentError, "inspect", "inspector");
+  const reviewNotes = agentNote(done, state.agentError, "review", "reviewer");
   lines.push("", "## Inspector notes", "", inspectorNotes, "");
   lines.push("## Reviewer check", "", reviewNotes, "");
   lines.push("Findings above come from the checks. Suggestions from the agents are separate and unverified until I look.");
@@ -215,7 +244,7 @@ export async function findInterruptedPasses(dir = runsDir) {
     const id = name.slice(0, -".state.json".length);
     let state;
     try {
-      state = JSON.parse(await readFile(path.join(dir, name), "utf8"));
+      state = await readStateFile(path.join(dir, name));
     } catch {
       continue;
     }
@@ -266,7 +295,8 @@ export async function runPass(rawId, options = {}) {
   if (state.done.evidence === undefined) {
     state.done.evidence = await runChecksFn(checksConfig);
     await saveState(id, state, dir);
-    await log(id, { event: "checkpoint", step: "evidence", problems: state.done.evidence.filter((r) => !r.ok).length, unknowns: state.done.evidence.filter((r) => r.unknown).length }, dir);
+    const { problems, unknowns } = evidenceCounts(state.done.evidence);
+    await log(id, { event: "checkpoint", step: "evidence", problems, unknowns }, dir);
   }
 
   // Persist the deterministic findings before either agent is called. If an
@@ -278,46 +308,25 @@ export async function runPass(rawId, options = {}) {
     await log(id, { event: "drill_pause", next: "inspect", hint: "kill me now, then resume with the same id" }, dir);
     await new Promise((r) => setTimeout(r, 30000));
   }
-  if (state.done.inspect === undefined) {
-    try {
-      state.done.inspect = await inspectFn(state.done.evidence);
-      delete state.agentError;
-      await saveState(id, state, dir);
-      await log(id, { event: "checkpoint", step: "inspect" }, dir);
-    } catch (err) {
-      state.agentError = { step: "inspect", message: String(err?.message || err) };
-      await saveState(id, state, dir);
-      await writeReport(id, state, dir, now());
-      await log(id, { event: "agent_failed", step: "inspect", error: state.agentError.message }, dir);
-      throw err;
-    }
-  }
-  if (state.done.review === undefined) {
-    try {
-      state.done.review = await reviewFn(state.done.evidence, state.done.inspect);
-      delete state.agentError;
-      await saveState(id, state, dir);
-      await log(id, { event: "checkpoint", step: "review" }, dir);
-    } catch (err) {
-      state.agentError = { step: "review", message: String(err?.message || err) };
-      await saveState(id, state, dir);
-      await writeReport(id, state, dir, now());
-      await log(id, { event: "agent_failed", step: "review", error: state.agentError.message }, dir);
-      throw err;
-    }
-  }
+  await runAgentStep(id, state, dir, "inspect", () => inspectFn(state.done.evidence), now);
+  await runAgentStep(id, state, dir, "review", () => reviewFn(state.done.evidence, state.done.inspect), now);
   const report = await writeReport(id, state, dir, now());
   await log(id, { event: "pass_done", report: `runs/${id}.md` }, dir);
   return report;
 }
 
-export async function runOvernight(options = {}) {
-  const dir = options.runsDir || runsDir;
+function resolveSchedule(options = {}) {
   const hours = options.hours ?? Number(process.env.SHIFT_HOURS || 6);
   const everyMs = options.everyMs ?? Number(process.env.PASS_EVERY_MIN || 15) * 60000;
   if (!(hours > 0) || !(everyMs > 0)) {
     throw new Error("SHIFT_HOURS and PASS_EVERY_MIN must be positive numbers.");
   }
+  return { hours, everyMs };
+}
+
+export async function runOvernight(options = {}) {
+  const dir = options.runsDir || runsDir;
+  const { hours, everyMs } = resolveSchedule(options);
   const now = options.now || (() => Date.now());
   const sleep = options.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const logEvent = options.log || ((id, event) => log(id, event, dir));
@@ -339,12 +348,14 @@ export async function runOvernight(options = {}) {
   while (now() < end) {
     const passStartedAt = now();
     const passId = new Date(now()).toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const safePassId = safeId(passId);
     try {
       await runOne(passId);
-      const state = await loadState(safeId(passId), dir);
-      passes.push({ id: safeId(passId), problems: (state.done.evidence || []).filter((r) => !r.ok).length, unknowns: (state.done.evidence || []).filter((r) => r.unknown).length });
+      const state = await loadState(safePassId, dir);
+      const counts = evidenceCounts(state.done.evidence || []);
+      passes.push({ id: safePassId, ...counts });
     } catch (e) {
-      passes.push({ id: safeId(passId), error: String(e.message || e) });
+      passes.push({ id: safePassId, error: String(e.message || e) });
       await logEvent("shift", { event: "pass_failed", passId, error: String(e.message || e) });
     }
     const delay = nextDelayMs(passStartedAt, everyMs, now());
@@ -366,13 +377,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (cmd === "start" || cmd === "resume") {
     runPass(id).then((r) => console.log("\n" + r)).catch((e) => { console.error(e); process.exit(1); });
   } else if (cmd === "overnight") {
-    const hours = Number(process.env.SHIFT_HOURS || 6);
-    const everyMs = Number(process.env.PASS_EVERY_MIN || 15) * 60000;
-    if (!(hours > 0) || !(everyMs > 0)) {
-      console.error("SHIFT_HOURS and PASS_EVERY_MIN must be positive numbers.");
+    try {
+      const { hours, everyMs } = resolveSchedule();
+      runOvernight({ hours, everyMs }).catch((e) => { console.error(e); process.exit(1); });
+    } catch (e) {
+      console.error(e.message);
       process.exit(1);
     }
-    runOvernight({ hours, everyMs }).catch((e) => { console.error(e); process.exit(1); });
   } else {
     console.log("Usage: node src/shift.mjs start|resume <id> | overnight");
   }
