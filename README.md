@@ -62,4 +62,8 @@ State is checkpointed after every step, written to a temp file and renamed over 
 
 ## How it was built
 
-I built this during WeMakeDevs Night Shift (17-23 Dec 2026). Omega runs the two agents. Tirion sessions on my laptop made real commits, including the Dec 22 fix for the SonarQube-flagged unhandled promise in `src/shift.mjs` (commit `e6894f5`; tests 17/17). AI assistance was used, and I'm not hiding that. The checks and the checkpoint design are mine to defend.
+## The overnight shift, for real
+
+22 Dec 9:27 pm to 23 Dec 3:27 am Nepal time, unattended on my laptop: 24 passes, 0 failed, 2 passes caught problems (Render cold-start timeouts around 11:12 pm, recovered by the next pass), 0 unknowns. Full summary in runs/shift-summary.md, with the problem pass and the final pass committed alongside it. Nothing was touched up after the fact.
+
+Built during WeMakeDevs Night Shift (17-23 Dec 2026). Omega runs the two agents on a local Ollama model (qwen2.5:3b, CPU only — my GPU refused). Tirion sessions on my laptop made real commits here, including the SonarQube fix. AI assistance was used and I'm not hiding that. The checks, the checkpoint design, and the opinions in this README are mine to defend.
