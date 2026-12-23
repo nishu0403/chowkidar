@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { missingReadmeScripts, checkSiteHealth, checkGithubCi, closingSoon } from "../src/checks.mjs";
-import { morningReport, describeEvidence, safeId, nextDelayMs, shiftSummary } from "../src/shift.mjs";
+import { morningReport, describeEvidence, safeId, nextDelayMs, shiftSummary, runPass, runOvernight } from "../src/shift.mjs";
 import { agentText } from "../src/agents.mjs";
 
 test("readme scripts that do not exist are flagged", () => {
@@ -153,4 +156,119 @@ test("shift summary counts unknowns separately from all ok", () => {
   assert.match(md, /1 with unknowns/);
   assert.match(md, /p1: 1 unknown, not verified/);
   assert.match(md, /p2: all ok/);
+});
+
+test("morning verdict flags deadlines under 24 hours", () => {
+  const now = Date.parse("2026-12-22T00:00:00Z");
+  const md = morningReport({
+    id: "urgent",
+    startedAt: "2026-12-22T00:00:00Z",
+    done: {
+      evidence: [{
+        check: "deadlines",
+        ok: true,
+        closingWithin7Days: [
+          { title: "Close one", deadline: "2026-12-22T12:00:00Z", daysLeft: 0.5 },
+          { title: "Exactly a day", deadline: "2026-12-23T00:00:00Z", daysLeft: 1 },
+          { title: "Later", deadline: "2026-12-24T00:00:00Z", daysLeft: 2 },
+        ],
+      }],
+      inspect: "notes",
+      review: "confirmed",
+    },
+  }, now);
+  const verdictLine = md.split("\n").find((line) => line.startsWith("URGENT:"));
+  assert.ok(verdictLine);
+  assert.match(verdictLine, /under 24 hours/);
+  assert.match(verdictLine, /Close one/);
+  assert.doesNotMatch(verdictLine, /Exactly a day|Later/);
+});
+
+test("check report is written before agents and kept when inspector fails", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-report-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let reportBeforeAgents = "";
+  const evidence = [{ check: "site-health", ok: true, status: 200, ms: 12, url: "https://example.com" }];
+
+  await assert.rejects(
+    runPass("early-failure", {
+      runsDir: dir,
+      runChecks: async () => evidence,
+      inspect: async () => {
+        reportBeforeAgents = await readFile(path.join(dir, "early-failure.md"), "utf8");
+        throw new Error("inspector unavailable");
+      },
+      review: async () => "unused",
+    }),
+    /inspector unavailable/,
+  );
+
+  assert.match(reportBeforeAgents, /Site answered 200/);
+  assert.match(reportBeforeAgents, /\(not run\)/);
+  const saved = await readFile(path.join(dir, "early-failure.md"), "utf8");
+  assert.match(saved, /Site answered 200/);
+  assert.match(saved, /inspector failed: inspector unavailable/);
+  const state = JSON.parse(await readFile(path.join(dir, "early-failure.state.json"), "utf8"));
+  assert.deepEqual(state.done.evidence, evidence);
+  assert.equal(state.done.inspect, undefined);
+});
+
+test("check report keeps inspector notes when reviewer fails", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-review-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  await assert.rejects(
+    runPass("review-failure", {
+      runsDir: dir,
+      runChecks: async () => [{ check: "site-health", ok: true, status: 200, ms: 5, url: "https://example.com" }],
+      inspect: async () => "inspector notes here",
+      review: async () => { throw new Error("reviewer unavailable"); },
+    }),
+    /reviewer unavailable/,
+  );
+
+  const saved = await readFile(path.join(dir, "review-failure.md"), "utf8");
+  assert.match(saved, /Site answered 200/);
+  assert.match(saved, /inspector notes here/);
+  assert.match(saved, /reviewer failed: reviewer unavailable/);
+});
+
+test("overnight completes an interrupted pass before starting a new one", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "chowkidar-resume-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, "finished.state.json"), JSON.stringify({
+    id: "finished",
+    startedAt: "2026-12-21T00:00:00.000Z",
+    done: {
+      evidence: [{ check: "site-health", ok: true }],
+      inspect: "notes",
+      review: "confirmed",
+    },
+  }));
+  await writeFile(path.join(dir, "finished.md"), "already done\n");
+  await writeFile(path.join(dir, "half-done.state.json"), JSON.stringify({
+    id: "half-done",
+    startedAt: "2026-12-21T12:00:00.000Z",
+    done: {
+      evidence: [{ check: "site-health", ok: true }],
+      inspect: undefined,
+    },
+  }));
+  await writeFile(path.join(dir, "half-done.md"), "early check report\n");
+
+  let clock = Date.parse("2026-12-22T00:00:00.000Z");
+  const calls = [];
+  await runOvernight({
+    runsDir: dir,
+    hours: 0.01,
+    everyMs: 60000,
+    now: () => clock,
+    sleep: async (ms) => { clock += ms; },
+    runPass: async (id) => { calls.push(id); },
+  });
+
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0], "half-done");
+  assert.match(calls[1], /^2026-12-22-00-00-00$/);
+  assert.ok(!calls.includes("finished"));
 });

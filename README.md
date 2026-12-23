@@ -2,9 +2,9 @@
 
 The night watchman for my repos. Chowkidar is the guard who walks the street at 2 AM blowing a whistle so everyone else can sleep. Mine does the same for the stuff I ship.
 
-I'm a Year 2 student in Nepal. My flagship, DeadlineDai, runs on a free tier that sleeps when nobody visits. My CI can go red while I'm in class. Deadlines close in timezones I have to convert at midnight. I can't watch all of that, and honestly I shouldn't have to.
+I'm a Year 2 student in Nepal. My flagship, DeadlineDai, runs on a free tier. My CI can go red while I'm in class. Deadlines close in timezones I have to convert at midnight. I can't watch all of that, and honestly I shouldn't have to.
 
-So Chowkidar runs a pass every 15 minutes through the night. Each pass checks my live site's health, my latest GitHub Actions run, whether my README still tells people to run scripts that exist, and which opportunities close within a week. Two agents on Omega read that evidence. The inspector writes plain notes on what's broken. The reviewer checks those notes against the same evidence, because a small local model will happily invent a cause if you let it.
+So Chowkidar runs a pass every 15 minutes through the night. Each pass checks my live site's health, my latest GitHub Actions run, and which opportunities close within a week. The README check only runs when `WATCH_DIR` is set; then it checks that project's README for scripts that don't exist. Two agents on Omega read that evidence. The inspector writes plain notes on what's broken. The reviewer checks those notes against the same evidence, because a small local model can invent a cause if you let it. Overnight showed the reviewer can get it wrong too.
 
 In the morning I get one report. Findings from the checks first, agent opinions second, clearly separated. If a number in the report is wrong, I want to know. Same rule as my football predictions.
 
@@ -37,7 +37,7 @@ For the full shift:
 npm start
 ```
 
-That runs passes for 6 hours (`SHIFT_HOURS` to change, `PASS_EVERY_MIN` for the gap). Logs land in `runs/`, one JSON line per event, one Markdown report per pass.
+That runs passes for 6 hours (`SHIFT_HOURS` to change, `PASS_EVERY_MIN` for the gap). If a previous pass was interrupted, `npm start` finishes that pass first. Logs land in `runs/`, one JSON line per event, one Markdown report per pass.
 
 ## Pull the plug
 
@@ -56,14 +56,17 @@ State is checkpointed after every step, written to a temp file and renamed over 
 ## Honest limitations
 
 - The agents explain evidence, they don't fix anything yet. Opening PRs overnight scares me a bit. Maybe later, with a human approving in the morning.
-- A 3B local model writes okay notes and sometimes wrong ones. That's why the reviewer exists and why findings never come from the model.
+- A 3B local model writes okay notes and sometimes wrong ones. The reviewer often got it wrong overnight; in the 23:12 report it contradicted the timeout evidence. That's why findings never come from the model, and why I treat the agent notes as unverified.
+- The README check only runs when `WATCH_DIR` is set. Without it, that check is skipped.
 - GitHub checks use the public API, so private repos aren't covered yet.
 - It watches my stuff, hardcoded in `src/shift.mjs`. Making it configurable for other people is next, if it survives its first real nights.
 
+## First overnight run
+
+The overnight run used commit `5779ac3`, before today's fixes. It ran 24 passes. The 23:12 report had two problems: the site health request and the deadline request both timed out. The cause is unknown. I'm not claiming cold start.
+
+The reviewer got things wrong in that report too. It said the evidence did not support the timeout claims, even though the evidence was the two timeouts. So read the reviewer as a second opinion, not as proof.
+
 ## How it was built
 
-## The overnight shift, for real
-
-22 Dec 9:27 pm to 23 Dec 3:27 am Nepal time, unattended on my laptop: 24 passes, 0 failed, 2 passes caught problems (Render cold-start timeouts around 11:12 pm, recovered by the next pass), 0 unknowns. Full summary in runs/shift-summary.md, with the problem pass and the final pass committed alongside it. Nothing was touched up after the fact.
-
-Built during WeMakeDevs Night Shift (17-23 Dec 2026). Omega runs the two agents on a local Ollama model (qwen2.5:3b, CPU only — my GPU refused). Tirion sessions on my laptop made real commits here, including the SonarQube fix. AI assistance was used and I'm not hiding that. The checks, the checkpoint design, and the opinions in this README are mine to defend.
+I built this during WeMakeDevs Night Shift (17-23 Dec 2026). AI tools used: Muse assistant POOKIE, Tirion with DeepSeek, and the Omega agents on local Ollama. I also got mentor review advice on Dec 23. Tirion with DeepSeek made real commits on my laptop, including the Dec 22 fix for the SonarQube-flagged unhandled promise in `src/shift.mjs` (commit `e6894f5`; tests 17/17 then, 21/21 after today's tests). The overnight run used commit `5779ac3`, before today's fixes. AI assistance was used, and I'm not hiding that. The checks and the checkpoint design are mine to defend.
