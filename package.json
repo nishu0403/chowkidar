@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --test",
     "start": "node src/shift.mjs overnight",
-    "pass": "node src/shift.mjs start"
+    "pass": "node src/shift.mjs start",
+    "mcp": "node src/mcp.mjs"
   },
   "keywords": [
     "night-shift",

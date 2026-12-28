@@ -53,6 +53,16 @@ PowerShell: `$env:PAUSE_FOR_DRILL = "1"; npm run pass -- drill`, Ctrl+C, then ru
 
 State is checkpointed after every step, written to a temp file and renamed over the old one, so a crash loses at most the step that was running. Resume skips finished steps. The log shows which steps were already done when it came back. That's the evidence, not just a report that looks finished.
 
+## Ask it from your editor (MCP)
+
+Chowkidar also runs as an MCP server over stdio. Plain Node, no SDK to install. I added this after the overnight version, on Dec 25, because I wanted to ask the same checks from my editor instead of waiting for a morning report.
+
+```
+npm run mcp
+```
+
+That exposes seven tools: `check_site_health`, `check_github_ci`, `check_readme_scripts`, `check_deadlines`, `closing_soon`, `run_all_checks`, `summarize_evidence`. No model runs inside these tools. You get the same evidence the overnight pass gets, and unknown stays unknown. A rate-limited GitHub check is not a green CI, and a timeout still does not explain itself.
+
 ## Honest limitations
 
 - The agents explain evidence, they don't fix anything yet. Opening PRs overnight scares me a bit. Maybe later, with a human approving in the morning.
@@ -69,4 +79,4 @@ The reviewer got things wrong in the 11:12 pm report too. It said the evidence d
 
 ## How it was built
 
-I built this during WeMakeDevs Night Shift (17-23 Dec 2026). Most of the code was written with Muse (my assistant POOKIE). Tirion made a few fixes, including the Dec 22 Sonar fix and the Dec 23 mentor-review fixes. My brother reviewed it on Dec 23 and caught the overclaims; Muse also reviewed. AI tools used: Muse assistant POOKIE, Tirion, and the Omega agents on local Ollama. I also got mentor review advice on Dec 23. Tirion's Dec 22 Sonar fix was on free ChatGPT sign-in; DeepSeek was only added Dec 23. Today's fixes used Tirion with DeepSeek. Tirion made real commits on my laptop, including the Dec 22 fix for the SonarQube-flagged unhandled promise in `src/shift.mjs` (commit `e6894f5`; tests 17/17 then, 21/21 after today's tests). The overnight run used commit `5779ac3`, before today's fixes. AI assistance was used, and I'm not hiding that. The checks and the checkpoint design are mine to defend.
+I built this for WeMakeDevs Night Shift (17-23 Dec 2026) and did not submit it before the deadline. It stands as a public repo, not a hackathon entry. Most of the code was written with Muse (my assistant POOKIE), including the MCP server added on Dec 25 and merged after. Tirion made a few fixes, including the Dec 22 Sonar fix and the Dec 23 mentor-review fixes. My brother reviewed it on Dec 23 and caught the overclaims; Muse also reviewed. AI tools used: Muse assistant POOKIE, Tirion, and the Omega agents on local Ollama. I also got mentor review advice on Dec 23. Tirion's Dec 22 Sonar fix was on free ChatGPT sign-in; DeepSeek was only added Dec 23. Today's fixes used Tirion with DeepSeek. Tirion made real commits on my laptop, including the Dec 22 fix for the SonarQube-flagged unhandled promise in `src/shift.mjs` (commit `e6894f5`; tests 17/17 then, 21/21 after today's tests). The overnight run used commit `5779ac3`, before today's fixes. AI assistance was used, and I'm not hiding that. The checks and the checkpoint design are mine to defend.
